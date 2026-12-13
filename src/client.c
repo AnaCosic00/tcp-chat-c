@@ -1,7 +1,11 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <unistd.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -25,6 +29,8 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "Usage: %s <ip> <port>\n", argv[0]);
         return 1;
     }
+
+    signal(SIGPIPE, SIG_IGN);
 
     int sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) { perror("socket"); return 1; }
