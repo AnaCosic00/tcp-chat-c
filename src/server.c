@@ -5,8 +5,10 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <poll.h>
 
 #define PORT 8080
+#define MAX_CLIENTS 32
 #define BUF_SIZE 1024
 
 int main(void) {
@@ -28,18 +30,49 @@ int main(void) {
 
     printf("Server listening on port %d\n", PORT);
 
-    int cfd = accept(listen_fd, NULL, NULL);
-    if (cfd < 0) { perror("accept"); return 1; }
-    printf("Client connected\n");
+    struct pollfd fds[MAX_CLIENTS + 1] = {0};
+    int nfds = 1;
+    fds[0].fd = listen_fd;
+    fds[0].events = POLLIN;
 
-    char buf[BUF_SIZE];
-    ssize_t n;
-    while ((n = recv(cfd, buf, sizeof(buf), 0)) > 0) {
-        send(cfd, buf, n, 0);
+    while (1) {
+        if (poll(fds, nfds, -1) < 0) { perror("poll"); break; }
+
+        /* novi klijent */
+        if (fds[0].revents & POLLIN) {
+            int cfd = accept(listen_fd, NULL, NULL);
+            if (cfd < 0) {
+                perror("accept");
+            } else if (nfds > MAX_CLIENTS) {
+                printf("Server full, rejecting client\n");
+                close(cfd);
+            } else {
+                fds[nfds].fd = cfd;
+                fds[nfds].events = POLLIN;
+                fds[nfds].revents = 0;
+                nfds++;
+                printf("Client connected (fd=%d), total: %d\n", cfd, nfds - 1);
+            }
+        }
+
+        /* podaci od postojećih klijenata */
+        for (int i = 1; i < nfds; i++) {
+            if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
+                char buf[BUF_SIZE];
+                ssize_t n = recv(fds[i].fd, buf, sizeof(buf), 0);
+                if (n <= 0) {
+                    printf("Client disconnected (fd=%d)\n", fds[i].fd);
+                    close(fds[i].fd);
+                    fds[i] = fds[nfds - 1];  /* zadnji preuzima mjesto */
+                    nfds--;
+                    i--;                     /* provjeri taj indeks ponovno */
+                } else {
+                    send(fds[i].fd, buf, n, 0);  /* echo */
+                }
+            }
+        }
     }
 
-    printf("Client disconnected\n");
-    close(cfd);
     close(listen_fd);
     return 0;
 }
